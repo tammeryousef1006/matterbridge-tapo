@@ -7,6 +7,7 @@ import {
   bridgedNode,
   contactSensor,
   colorTemperatureLight,
+  electricalSensor,
   dimmableLight,
   extendedColorLight,
   humiditySensor,
@@ -24,6 +25,7 @@ import {
   BooleanState,
   BridgedDeviceBasicInformation,
   ColorControl,
+  ElectricalPowerMeasurement,
   LevelControl,
   OccupancySensing,
   OnOff,
@@ -41,6 +43,7 @@ import {
   deviceState,
   hasBattery,
   hasChildren,
+  hasPowerMeter,
   hueToMatter,
   isBulb,
   isHub,
@@ -356,7 +359,9 @@ export class TapoPlatform extends MatterbridgeDynamicPlatform {
   }
 
   private createEndpoint(unit: TapoUnit, fn: DeviceFunction, endpointId: string, name: string, state: DeviceState): MatterbridgeEndpoint {
-    const endpoint = new MatterbridgeEndpoint([this.deviceType(unit, fn), bridgedNode, powerSource], { id: endpointId }, this.config.debug === true)
+    const measuresPower = fn.kind === 'onOff' && hasPowerMeter(unit.info);
+    const deviceTypes: [DeviceTypeDefinition, ...DeviceTypeDefinition[]] = [this.deviceType(unit, fn), bridgedNode, powerSource, ...(measuresPower ? [electricalSensor] : [])];
+    const endpoint = new MatterbridgeEndpoint(deviceTypes, { id: endpointId }, this.config.debug === true)
       .createDefaultIdentifyClusterServer()
       .createDefaultBridgedDeviceBasicInformationClusterServer(
         name,
@@ -373,6 +378,10 @@ export class TapoPlatform extends MatterbridgeDynamicPlatform {
       endpoint.createDefaultPowerSourceReplaceableBatteryClusterServer(state.battery ?? 100, chargeLevel(state.battery ?? 100), 3000, 'Battery', 1);
     } else {
       endpoint.createDefaultPowerSourceWiredClusterServer();
+    }
+    if (measuresPower) {
+      // Matter power is in milliwatts, as Tapo reports it
+      endpoint.createDefaultPowerTopologyClusterServer().createDefaultElectricalPowerMeasurementClusterServer(null, null, state.power ?? null);
     }
     endpoint.addCommandHandler('identify', ({ request }) => {
       this.log.info(`Identify request for ${name}: ${JSON.stringify(request)}`);
@@ -654,6 +663,9 @@ export class TapoPlatform extends MatterbridgeDynamicPlatform {
         switch (fn.kind) {
           case 'onOff':
             if (state.on !== undefined) await update(endpoint, OnOff.Cluster.id, 'onOff', state.on);
+            if (state.power !== undefined && endpoint.hasClusterServer(ElectricalPowerMeasurement.Cluster.id)) {
+              await update(endpoint, ElectricalPowerMeasurement.Cluster.id, 'activePower', state.power);
+            }
             if (fn.dimmable && state.brightness !== undefined) await update(endpoint, LevelControl.Cluster.id, 'currentLevel', brightnessToLevel(state.brightness));
             await this.applyColor(endpoint, fn, state);
             break;

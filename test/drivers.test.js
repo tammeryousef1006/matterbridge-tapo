@@ -259,3 +259,39 @@ test('H100 siren: in_alarm, play_alarm with named volume, stop_alarm', async () 
     await device.stop();
   }
 });
+
+function p110Device(handle) {
+  return createFakeDevice({
+    protocol: 'aes',
+    username: EMAIL,
+    password: PASSWORD,
+    handle: (request) => {
+      if (request.method === 'get_device_info') return { error_code: 0, result: { device_id: 'P110ID', model: 'P110(EU)', type: 'SMART.TAPOPLUG', device_on: true } };
+      return handle(request);
+    },
+  });
+}
+
+test('P110: current_power (mW) is read with the device info', async () => {
+  const device = p110Device((request) => (request.method === 'get_energy_usage' ? { error_code: 0, result: { current_power: 12345 } } : { error_code: -1002 }));
+  const port = await device.start();
+  try {
+    const driver = new SmartDriver(new TapoClient({ host: '127.0.0.1', port, credentials: { username: EMAIL, password: PASSWORD } }));
+    assert.equal((await driver.read()).info._power_mw, 12345);
+  } finally {
+    await device.stop();
+  }
+});
+
+test('P110: a plug without get_energy_usage stays a plain outlet and is not asked again', async () => {
+  const device = p110Device(() => ({ error_code: -1002 }));
+  const port = await device.start();
+  try {
+    const driver = new SmartDriver(new TapoClient({ host: '127.0.0.1', port, credentials: { username: EMAIL, password: PASSWORD } }));
+    assert.equal((await driver.read()).info._power_mw, undefined);
+    await driver.read();
+    assert.equal(device.state.requests.filter((request) => request.method === 'get_energy_usage').length, 1);
+  } finally {
+    await device.stop();
+  }
+});

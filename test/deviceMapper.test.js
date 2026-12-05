@@ -85,3 +85,12 @@ test('colour conversions', () => {
   assert.ok(Math.abs(xyToHueSaturation(9830, 3932).hue - 240) < 15);
   assert.ok(xyToHueSaturation(20543, 21573).saturation < 15);
 });
+
+test('hasPowerMeter: P11x plugs only, not hubs, strips or other models', async () => {
+  const { hasPowerMeter } = await import('../dist/deviceMapper.js');
+  assert.equal(hasPowerMeter({ model: 'P110(EU)', device_on: true }), true);
+  assert.equal(hasPowerMeter({ model: 'P115', device_on: false }), true);
+  assert.equal(hasPowerMeter({ model: 'P100(EU)', device_on: true }), false);
+  assert.equal(hasPowerMeter({ model: 'P300(EU)' }), false);
+  assert.equal(hasPowerMeter({ model: 'H100', type: 'SMART.TAPOHUB', device_on: true }), false);
+});
