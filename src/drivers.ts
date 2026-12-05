@@ -1,7 +1,7 @@
-import { decodeNickname, hasChildren } from './deviceMapper.js';
+import { decodeNickname, hasChildren, hasPowerMeter } from './deviceMapper.js';
 import { KasaClient } from './kasaClient.js';
 import { SmartCamClient } from './smartCamClient.js';
-import { TapoClient, TapoParams } from './tapoClient.js';
+import { TapoClient, TapoDeviceError, TapoParams } from './tapoClient.js';
 
 /**
  * One device on the network, whatever protocol it speaks. Drivers return device and child info in
@@ -51,6 +51,9 @@ export interface LightParams {
 
 /** Tapo plugs, strips, bulbs, light strips and the H100 hub (KLAP or securePassthrough). */
 export class SmartDriver implements DeviceDriver {
+  /** The plug answered that it does not know get_energy_usage; stop asking. */
+  private energyUnsupported = false;
+
   constructor(readonly client: TapoClient) {}
 
   get protocol(): string {
@@ -63,6 +66,16 @@ export class SmartDriver implements DeviceDriver {
     if (!info || typeof info !== 'object' || (!info.device_id && !info.model)) throw new Error('not a Tapo device (no device info)');
     const children = hasChildren(info) ? await this.client.getChildDeviceList() : [];
     const own = named(info, decodeNickname(info.nickname));
+    // Plugs with energy monitoring (P110, P115...): current_power is reported in milliwatts
+    if (!this.energyUnsupported && hasPowerMeter(info)) {
+      try {
+        const energy = await this.client.request<TapoParams>('get_energy_usage');
+        if (typeof energy?.current_power === 'number') own._power_mw = energy.current_power;
+      } catch (error) {
+        // A device error means the plug does not have the command; timeouts and session errors are retried on the next read
+        if (error instanceof TapoDeviceError) this.energyUnsupported = true;
+      }
+    }
     // H100: in_alarm tells whether the siren is sounding
     if (typeof info.in_alarm === 'boolean') own._siren = info.in_alarm;
     return { info: own, children: children.map((child) => named(child, decodeNickname(child.nickname))) };

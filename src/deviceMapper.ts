@@ -43,6 +43,8 @@ export interface DeviceState {
   siren?: boolean;
   /** Percent, for battery powered hub sensors. */
   battery?: number;
+  /** Milliwatts drawn by a plug with energy monitoring. */
+  power?: number;
 }
 
 /** Hub sensor categories (the `category` of a child). */
@@ -82,6 +84,11 @@ export function isHub(info: TapoParams): boolean {
 /** A device has children worth listing: hubs, and strips/multi-switches whose parent has no on/off of its own. */
 export function hasChildren(info: TapoParams): boolean {
   return isHub(info) || typeof info.device_on !== 'boolean';
+}
+
+/** Plugs with energy monitoring (P110, P115...). Decided by model, so the Matter device keeps its shape across restarts. */
+export function hasPowerMeter(info: TapoParams): boolean {
+  return !isHub(info) && typeof info.device_on === 'boolean' && /^P11\d/.test(baseModel(info.model));
 }
 
 /** Work out what a device or child can do. Returns an empty list for unsupported ones. */
@@ -156,6 +163,8 @@ export function deviceState(info: TapoParams): DeviceState {
   if (typeof info.water_leak_status === 'string') state.leak = info.water_leak_status !== 'water_dry' || info.in_alarm === true;
 
   if (typeof info._siren === 'boolean') state.siren = info._siren;
+  const power = number(info._power_mw);
+  if (power !== undefined) state.power = Math.max(0, Math.round(power));
 
   const battery = number(info.battery_percentage);
   if (battery !== undefined) state.battery = Math.max(0, Math.min(100, Math.round(battery)));
